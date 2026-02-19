@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Snap & Identify!</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Gabarito:wght@700;900&display=swap');
+
+:root {
+–bg-dark: #1a1033;
+–bg-card: #2d1f5e;
+–accent-pink: #ff4da6;
+–accent-yellow: #ffd93d;
+–accent-green: #4de04d;
+–accent-blue: #4dc9f6;
+–accent-orange: #ff8c42;
+–accent-purple: #b44dff;
+–text-light: #fff;
+–text-muted: rgba(255,255,255,0.7);
+–radius: 24px;
+–shadow: 0 8px 32px rgba(0,0,0,0.4);
+}
+
+- { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+height: 100%; width: 100%;
+overflow: hidden;
+background: var(–bg-dark);
+font-family: ‘Fredoka’, sans-serif;
+color: var(–text-light);
+touch-action: manipulation;
+}
+
+/* ===== SCREENS ===== */
+.screen {
+position: absolute; inset: 0;
+display: none; flex-direction: column;
+align-items: center; justify-content: center;
+padding: 20px;
+transition: opacity 0.3s;
+}
+.screen.active { display: flex; }
+
+/* ===== LOADING ===== */
+#loading-screen {
+background: linear-gradient(135deg, #1a1033 0%, #2d1060 50%, #1a1033 100%);
+}
+.loader-brain {
+font-size: 80px;
+animation: pulse 1.2s ease-in-out infinite;
+}
+.loader-text {
+font-family: ‘Gabarito’, sans-serif;
+font-size: 28px;
+margin-top: 20px;
+color: var(–accent-yellow);
+}
+.loader-bar-track {
+width: 260px; height: 12px;
+background: rgba(255,255,255,0.15);
+border-radius: 6px;
+margin-top: 16px;
+overflow: hidden;
+}
+.loader-bar-fill {
+height: 100%;
+background: linear-gradient(90deg, var(–accent-pink), var(–accent-yellow), var(–accent-green));
+border-radius: 6px;
+width: 0%;
+transition: width 0.5s;
+}
+
+/* ===== START SCREEN ===== */
+#start-screen {
+background: linear-gradient(160deg, #1a1033, #2d1060);
+gap: 16px;
+position: relative;
+overflow: hidden;
+}
+#start-screen::before {
+content: ‘’;
+position: absolute; inset: 0;
+background:
+radial-gradient(circle at 20% 80%, rgba(255,77,166,0.15) 0%, transparent 50%),
+radial-gradient(circle at 80% 20%, rgba(77,201,246,0.15) 0%, transparent 50%);
+pointer-events: none;
+}
+.start-preview-wrap {
+position: relative;
+width: min(85vw, 500px);
+aspect-ratio: 4/3;
+border-radius: var(–radius);
+overflow: hidden;
+border: 4px solid rgba(255,255,255,0.2);
+box-shadow: var(–shadow), 0 0 60px rgba(255,77,166,0.2);
+}
+.start-preview-wrap video {
+width: 100%; height: 100%;
+object-fit: cover;
+transform: scaleX(-1);
+}
+.start-live-label {
+position: absolute; top: 0; left: 0; right: 0;
+background: linear-gradient(180deg, rgba(0,0,0,0.7), transparent);
+padding: 16px 12px 30px;
+text-align: center;
+pointer-events: none;
+}
+.start-live-label .live-dot {
+display: inline-block;
+width: 10px; height: 10px;
+background: #f44;
+border-radius: 50%;
+margin-right: 6px;
+animation: blink 1s ease-in-out infinite;
+}
+.start-title {
+font-family: ‘Gabarito’, sans-serif;
+font-size: clamp(32px, 7vw, 56px);
+font-weight: 900;
+background: linear-gradient(135deg, var(–accent-yellow), var(–accent-pink));
+-webkit-background-clip: text;
+-webkit-text-fill-color: transparent;
+background-clip: text;
+text-align: center;
+filter: drop-shadow(0 4px 8px rgba(0,0,0,0.3));
+}
+.start-subtitle {
+font-size: clamp(14px, 3vw, 20px);
+color: var(–text-muted);
+text-align: center;
+max-width: 400px;
+line-height: 1.5;
+}
+.btn-start {
+font-family: ‘Gabarito’, sans-serif;
+font-size: clamp(28px, 5vw, 42px);
+font-weight: 900;
+padding: 16px 60px;
+border: none;
+border-radius: 60px;
+background: linear-gradient(135deg, var(–accent-green), #2ecc71);
+color: #fff;
+cursor: pointer;
+box-shadow: 0 6px 0 #1a9e3a, var(–shadow);
+transform: translateY(0);
+transition: transform 0.1s, box-shadow 0.1s;
+text-transform: uppercase;
+letter-spacing: 2px;
+}
+.btn-start:active {
+transform: translateY(4px);
+box-shadow: 0 2px 0 #1a9e3a, 0 4px 16px rgba(0,0,0,0.3);
+}
+
+/* ===== CAPTURE SCREEN ===== */
+#capture-screen {
+background: #000;
+padding: 0;
+}
+.capture-video-wrap {
+position: absolute; inset: 0;
+}
+.capture-video-wrap video {
+width: 100%; height: 100%;
+object-fit: cover;
+transform: scaleX(-1);
+}
+.capture-overlay {
+position: absolute; inset: 0;
+display: flex; flex-direction: column;
+justify-content: space-between;
+pointer-events: none;
+}
+.capture-top {
+background: linear-gradient(180deg, rgba(0,0,0,0.75), transparent);
+padding: 20px 16px 40px;
+text-align: center;
+}
+.capture-status {
+font-family: ‘Gabarito’, sans-serif;
+font-size: clamp(28px, 6vw, 48px);
+font-weight: 900;
+color: #fff;
+text-shadow: 0 3px 12px rgba(0,0,0,0.7);
+}
+.capture-countdown {
+font-family: ‘Gabarito’, sans-serif;
+font-size: clamp(80px, 20vw, 160px);
+font-weight: 900;
+color: var(–accent-yellow);
+text-shadow: 0 0 40px rgba(255,217,61,0.5), 0 4px 20px rgba(0,0,0,0.5);
+animation: countPop 1s ease-out;
+line-height: 1;
+}
+.capture-bottom {
+background: linear-gradient(0deg, rgba(0,0,0,0.8), transparent);
+padding: 30px 16px 24px;
+text-align: center;
+}
+.capture-prediction {
+font-family: ‘Gabarito’, sans-serif;
+font-size: clamp(20px, 5vw, 36px);
+font-weight: 700;
+color: var(–accent-yellow);
+text-shadow: 0 2px 8px rgba(0,0,0,0.6);
+min-height: 44px;
+}
+.capture-live-pred {
+font-size: clamp(14px, 3vw, 20px);
+color: rgba(255,255,255,0.6);
+margin-top: 4px;
+}
+.flash-overlay {
+position: absolute; inset: 0;
+background: #fff;
+opacity: 0;
+pointer-events: none;
+z-index: 10;
+}
+.flash-overlay.flash {
+animation: flashAnim 0.35s ease-out;
+}
+
+/* ===== RESULTS SCREEN ===== */
+#results-screen {
+background: linear-gradient(160deg, #1a1033, #1e1245);
+padding: 16px;
+gap: 8px;
+overflow-y: auto;
+}
+.results-title {
+font-family: ‘Gabarito’, sans-serif;
+font-size: clamp(22px, 5vw, 36px);
+font-weight: 900;
+text-align: center;
+color: var(–accent-yellow);
+flex-shrink: 0;
+}
+.results-grid {
+display: flex; flex-direction: column;
+gap: 10px;
+width: 100%;
+max-width: 600px;
+flex-shrink: 0;
+}
+.result-card {
+display: flex;
+align-items: center;
+gap: 12px;
+background: var(–bg-card);
+border-radius: 16px;
+padding: 10px;
+box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+animation: slideUp 0.4s ease-out both;
+}
+.result-card:nth-child(2) { animation-delay: 0.08s; }
+.result-card:nth-child(3) { animation-delay: 0.16s; }
+.result-card:nth-child(4) { animation-delay: 0.24s; }
+.result-card:nth-child(5) { animation-delay: 0.32s; }
+.result-thumb {
+width: 80px; height: 80px;
+border-radius: 12px;
+object-fit: cover;
+flex-shrink: 0;
+border: 2px solid rgba(255,255,255,0.15);
+transform: scaleX(-1);
+}
+.result-info { flex: 1; min-width: 0; }
+.result-emoji { font-size: 28px; }
+.result-name {
+font-weight: 700;
+font-size: clamp(14px, 3.5vw, 20px);
+margin-left: 6px;
+}
+.result-conf {
+font-size: clamp(11px, 2.5vw, 14px);
+color: var(–text-muted);
+margin-top: 2px;
+}
+.result-feedback {
+display: flex; gap: 6px; flex-shrink: 0;
+}
+.btn-thumb {
+width: 48px; height: 48px;
+border: none;
+border-radius: 14px;
+font-size: 22px;
+cursor: pointer;
+transition: transform 0.15s, box-shadow 0.15s;
+display: flex; align-items: center; justify-content: center;
+}
+.btn-thumb:active { transform: scale(0.9); }
+.btn-thumb.up { background: rgba(77,224,77,0.2); }
+.btn-thumb.down { background: rgba(255,77,77,0.2); }
+.btn-thumb.selected.up { background: var(–accent-green); box-shadow: 0 0 16px rgba(77,224,77,0.4); }
+.btn-thumb.selected.down { background: #f44; box-shadow: 0 0 16px rgba(255,68,68,0.4); }
+
+.results-bottom {
+display: flex; gap: 12px;
+flex-shrink: 0;
+width: 100%;
+max-width: 600px;
+margin-top: 4px;
+}
+.results-score {
+flex: 1;
+text-align: center;
+font-size: clamp(14px, 3vw, 18px);
+color: var(–text-muted);
+align-self: center;
+}
+.btn-play-again {
+font-family: ‘Gabarito’, sans-serif;
+font-size: clamp(18px, 4vw, 26px);
+font-weight: 700;
+padding: 14px 32px;
+border: none;
+border-radius: 50px;
+background: linear-gradient(135deg, var(–accent-pink), var(–accent-purple));
+color: #fff;
+cursor: pointer;
+box-shadow: 0 4px 0 #8a2dc0, var(–shadow);
+transition: transform 0.1s;
+text-transform: uppercase;
+letter-spacing: 1px;
+flex-shrink: 0;
+}
+.btn-play-again:active {
+transform: translateY(3px);
+box-shadow: 0 1px 0 #8a2dc0;
+}
+
+/* ===== SCORE SCREEN ===== */
+#score-screen {
+background: linear-gradient(160deg, #1a1033, #2d1060);
+gap: 20px;
+}
+.score-emoji {
+font-size: clamp(60px, 15vw, 120px);
+animation: bounce 0.8s ease-out;
+}
+.score-text {
+font-family: ‘Gabarito’, sans-serif;
+font-size: clamp(28px, 6vw, 48px);
+font-weight: 900;
+text-align: center;
+background: linear-gradient(135deg, var(–accent-yellow), var(–accent-orange));
+-webkit-background-clip: text;
+-webkit-text-fill-color: transparent;
+background-clip: text;
+}
+.score-detail {
+font-size: clamp(16px, 3.5vw, 22px);
+color: var(–text-muted);
+text-align: center;
+max-width: 400px;
+line-height: 1.5;
+}
+.score-fun-fact {
+font-size: clamp(13px, 2.8vw, 17px);
+color: var(–accent-blue);
+text-align: center;
+max-width: 380px;
+line-height: 1.5;
+margin-top: 8px;
+}
+
+/* ===== ANIMATIONS ===== */
+@keyframes pulse {
+0%, 100% { transform: scale(1); }
+50% { transform: scale(1.15); }
+}
+@keyframes blink {
+0%, 100% { opacity: 1; }
+50% { opacity: 0.3; }
+}
+@keyframes countPop {
+0% { transform: scale(1.8); opacity: 0; }
+60% { transform: scale(0.95); opacity: 1; }
+100% { transform: scale(1); }
+}
+@keyframes flashAnim {
+0% { opacity: 0.9; }
+100% { opacity: 0; }
+}
+@keyframes slideUp {
+from { opacity: 0; transform: translateY(20px); }
+to { opacity: 1; transform: translateY(0); }
+}
+@keyframes bounce {
+0% { transform: scale(0.3) rotate(-10deg); }
+50% { transform: scale(1.15) rotate(5deg); }
+70% { transform: scale(0.95); }
+100% { transform: scale(1) rotate(0); }
+}
+@keyframes confetti-fall {
+0% { transform: translateY(-10vh) rotate(0deg); opacity: 1; }
+100% { transform: translateY(110vh) rotate(720deg); opacity: 0; }
+}
+.confetti {
+position: absolute;
+width: 10px; height: 10px;
+border-radius: 2px;
+animation: confetti-fall linear forwards;
+pointer-events: none;
+z-index: 5;
+}
+</style>
+
+</head>
+<body>
+
+<!-- LOADING SCREEN -->
+
+<div id="loading-screen" class="screen active">
+  <div class="loader-brain">🧠</div>
+  <div class="loader-text">Getting the AI Brain Ready...</div>
+  <div class="loader-bar-track">
+    <div class="loader-bar-fill" id="loader-bar"></div>
+  </div>
+</div>
+
+<!-- START SCREEN -->
+
+<div id="start-screen" class="screen">
+  <div class="start-title">📸 Snap & Identify!</div>
+  <div class="start-preview-wrap">
+    <video id="start-video" autoplay playsinline muted></video>
+    <div class="start-live-label">
+      <span class="live-dot"></span> LIVE CAMERA
+    </div>
+  </div>
+  <div class="start-subtitle">Hold up an object and let the computer guess what it is!</div>
+  <button class="btn-start" id="btn-start">START!</button>
+</div>
+
+<!-- CAPTURE SCREEN -->
+
+<div id="capture-screen" class="screen">
+  <div class="capture-video-wrap">
+    <video id="capture-video" autoplay playsinline muted></video>
+  </div>
+  <div class="flash-overlay" id="flash-overlay"></div>
+  <div class="capture-overlay">
+    <div class="capture-top">
+      <div class="capture-status" id="capture-status"></div>
+      <div class="capture-countdown" id="capture-countdown"></div>
+    </div>
+    <div class="capture-bottom">
+      <div class="capture-prediction" id="capture-prediction"></div>
+      <div class="capture-live-pred" id="capture-live-pred"></div>
+    </div>
+  </div>
+  <canvas id="snap-canvas" style="display:none;"></canvas>
+</div>
+
+<!-- RESULTS SCREEN -->
+
+<div id="results-screen" class="screen">
+  <div class="results-title">🏆 Was the Computer Right?</div>
+  <div class="results-grid" id="results-grid"></div>
+  <div class="results-bottom">
+    <div class="results-score" id="results-score"></div>
+    <button class="btn-play-again" id="btn-play-again">PLAY AGAIN!</button>
+  </div>
+</div>
+
+<!-- SCORE SCREEN -->
+
+<div id="score-screen" class="screen">
+  <div class="score-emoji" id="score-emoji"></div>
+  <div class="score-text" id="score-text"></div>
+  <div class="score-detail" id="score-detail"></div>
+  <div class="score-fun-fact" id="score-fun-fact">
+    🧠 This AI looked at millions of pictures to learn — just like how you learn by seeing things over and over!
+  </div>
+  <button class="btn-play-again" id="btn-restart">PLAY AGAIN!</button>
+</div>
+
+<script>
+// ===== CONFIG =====
+const NUM_PHOTOS = 5;
+const COUNTDOWN_FIRST = 5;
+const COUNTDOWN_BETWEEN = 3;
+const SCORE_DISPLAY_SEC = 8;
+
+// ===== EMOJI MAP =====
+const EMOJI_MAP = {
+  // Animals
+  'golden retriever':'🐕','labrador retriever':'🐕','german shepherd':'🐕',
+  'pug':'🐶','beagle':'🐶','french bulldog':'🐶','chihuahua':'🐶',
+  'dalmatian':'🐶','collie':'🐶','rottweiler':'🐶','boxer':'🐶',
+  'poodle':'🐶','husky':'🐶','cocker spaniel':'🐶',
+  'tabby':'🐱','persian cat':'🐱','siamese cat':'🐱','egyptian cat':'🐱','tiger cat':'🐱',
+  'teddy bear':'🧸','teddy':'🧸',
+  // Fruit
+  'banana':'🍌','orange':'🍊','lemon':'🍋','pineapple':'🍍',
+  'strawberry':'🍓','fig':'🍇','apple':'🍎','granny smith':'🍏',
+  'pomegranate':'🍎','jackfruit':'🍈',
+  // Drinks
+  'cup':'☕','coffee mug':'☕','water bottle':'🧴','wine bottle':'🍷','beer glass':'🍺',
+  // Sports
+  'tennis ball':'🎾','soccer ball':'⚽','baseball':'⚾',
+  'basketball':'🏀','volleyball':'🏐','golf ball':'⛳','ping-pong ball':'🏓',
+  // Clothing
+  'sunglasses':'🕶️','sunglass':'🕶️','cowboy hat':'🤠','sombrero':'👒',
+  'bow tie':'🎀','running shoe':'👟','sandal':'👡',
+  // School
+  'backpack':'🎒','notebook':'📓','pencil box':'✏️','ruler':'📏',
+  'ballpoint':'🖊️','fountain pen':'🖋️',
+  // Kitchen
+  'spatula':'🍳','frying pan':'🍳','wok':'🥘','ladle':'🥄',
+  'plate':'🍽️','bowl':'🥣','teapot':'🫖','pot':'🍲',
+  // Music
+  'acoustic guitar':'🎸','electric guitar':'🎸','drum':'🥁',
+  'harmonica':'🎵','maraca':'🎵','saxophone':'🎷','violin':'🎻',
+  // Tech
+  'cellular telephone':'📱','laptop':'💻','keyboard':'⌨️',
+  'mouse':'🖱️','monitor':'🖥️','television':'📺','headphone':'🎧',
+  // Transport
+  'bicycle':'🚲','car':'🚗','sports car':'🚗','truck':'🚚',
+  'school bus':'🚌','fire engine':'🚒','airplane':'✈️',
+  'helicopter':'🚁','rocket':'🚀',
+  // Nature
+  'mushroom':'🍄','daisy':'🌼','sunflower':'🌻','rose':'🌹',
+  'butterfly':'🦋','ladybug':'🐞','bee':'🐝','snail':'🐌',
+  'frog':'🐸','turtle':'🐢','snake':'🐍',
+  // Food
+  'pizza':'🍕','cheeseburger':'🍔','hot dog':'🌭','pretzel':'🥨',
+  'ice cream':'🍦','donut':'🍩','birthday cake':'🎂','cookie':'🍪',
+  'burrito':'🌯','taco':'🌮','bagel':'🥯',
+  // Toys
+  'balloon':'🎈','jigsaw puzzle':'🧩','kite':'🪁','teddy bear':'🧸',
+  // Other
+  'umbrella':'☂️','flashlight':'🔦','clock':'🕐','alarm clock':'⏰',
+  'digital clock':'🕐','analog clock':'🕐','wall clock':'🕐',
+  'book':'📖','envelope':'✉️','hammer':'🔨','wrench':'🔧',
+  'crown':'👑','magnifying glass':'🔍','globe':'🌍','candle':'🕯️',
+  // Wild animals
+  'lion':'🦁','tiger':'🐅','leopard':'🐆','bear':'🐻','panda':'🐼',
+  'koala':'🐨','elephant':'🐘','giraffe':'🦒','zebra':'🦓',
+  'gorilla':'🦍','monkey':'🐒','rabbit':'🐰','penguin':'🐧',
+  'owl':'🦉','eagle':'🦅','parrot':'🦜','dolphin':'🐬','whale':'🐋',
+  'octopus':'🐙','crab':'🦀','spider':'🕷️','scorpion':'🦂',
+  'flamingo':'🦩','peacock':'🦚','swan':'🦢',
+};
+
+function getEmoji(label) {
+  const key = label.toLowerCase().trim();
+  if (EMOJI_MAP[key]) return EMOJI_MAP[key];
+  for (const [k, v] of Object.entries(EMOJI_MAP)) {
+    if (key.includes(k) || k.includes(key)) return v;
+  }
+  return '🤔';
+}
+
+function getConfidenceText(score) {
+  if (score >= 0.80) return 'Super Sure! ⭐';
+  if (score >= 0.50) return 'Pretty Sure!';
+  if (score >= 0.25) return 'Hmm, Maybe...';
+  return 'Just Guessing! 🤷';
+}
+
+function cleanLabel(label) {
+  return label.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+// ===== STATE =====
+let model = null;
+let videoStream = null;
+let photos = [];
+let predictions = [];
+let feedback = [];
+let livePredInterval = null;
+
+// ===== DOM HELPERS =====
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function sleep(ms) {
+  return new Promise(r => setTimeout(r, ms));
+}
+
+// ===== CAMERA =====
+async function startCamera() {
+  if (videoStream) return videoStream;
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
+    audio: false
+  });
+  videoStream = stream;
+  document.getElementById('start-video').srcObject = stream;
+  document.getElementById('capture-video').srcObject = stream;
+  return stream;
+}
+
+function captureFrame() {
+  const video = document.getElementById('capture-video');
+  const canvas = document.getElementById('snap-canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  // Mirror the image to match what the user sees
+  ctx.translate(canvas.width, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(video, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+// ===== CLASSIFY =====
+async function classifyVideo() {
+  const video = document.getElementById('capture-video');
+  if (!model || video.readyState < 2) return null;
+  const preds = await model.classify(video, 3);
+  return preds;
+}
+
+function startLivePredictions() {
+  const el = document.getElementById('capture-live-pred');
+  livePredInterval = setInterval(async () => {
+    try {
+      const preds = await classifyVideo();
+      if (preds && preds.length > 0) {
+        const top = preds[0];
+        const emoji = getEmoji(top.className);
+        el.textContent = `${emoji} ${cleanLabel(top.className)}`;
+      }
+    } catch(e) {}
+  }, 500);
+}
+
+function stopLivePredictions() {
+  clearInterval(livePredInterval);
+  livePredInterval = null;
+}
+
+// ===== SCREENS =====
+async function init() {
+  const bar = document.getElementById('loader-bar');
+  bar.style.width = '20%';
+
+  try {
+    await startCamera();
+    bar.style.width = '40%';
+
+    model = await mobilenet.load({ version: 2, alpha: 1.0 });
+    bar.style.width = '100%';
+
+    await sleep(600);
+    showStartScreen();
+  } catch(e) {
+    document.querySelector('.loader-text').textContent = '❌ Error: ' + e.message;
+    document.querySelector('.loader-brain').textContent = '😟';
+  }
+}
+
+function showStartScreen() {
+  photos = [];
+  predictions = [];
+  feedback = new Array(NUM_PHOTOS).fill(0);
+  showScreen('start-screen');
+}
+
+async function startCapture() {
+  showScreen('capture-screen');
+  const statusEl = document.getElementById('capture-status');
+  const countEl = document.getElementById('capture-countdown');
+  const predEl = document.getElementById('capture-prediction');
+  const livePredEl = document.getElementById('capture-live-pred');
+  const flashEl = document.getElementById('flash-overlay');
+
+  photos = [];
+  predictions = [];
+
+  startLivePredictions();
+
+  for (let p = 0; p < NUM_PHOTOS; p++) {
+    predEl.textContent = '';
+    const countSec = (p === 0) ? COUNTDOWN_FIRST : COUNTDOWN_BETWEEN;
+
+    // Countdown
+    for (let w = countSec; w >= 1; w--) {
+      statusEl.textContent = (p === 0)
+        ? `Photo ${p+1} of ${NUM_PHOTOS}`
+        : `Next photo in...`;
+      countEl.textContent = w;
+      countEl.style.animation = 'none';
+      countEl.offsetHeight; // reflow
+      countEl.style.animation = 'countPop 1s ease-out';
+      await sleep(1000);
+    }
+
+    // SNAP
+    countEl.textContent = '📸';
+    statusEl.textContent = `SNAP! Photo ${p+1} of ${NUM_PHOTOS}`;
+
+    // Flash effect
+    flashEl.classList.remove('flash');
+    flashEl.offsetHeight;
+    flashEl.classList.add('flash');
+
+    // Capture frame
+    const dataUrl = captureFrame();
+    photos.push(dataUrl);
+
+    // Classify the captured frame
+    stopLivePredictions();
+    const preds = await classifyVideo();
+    const top = preds ? preds[0] : { className: 'unknown', probability: 0 };
+    predictions.push(top);
+
+    const emoji = getEmoji(top.className);
+    const name = cleanLabel(top.className);
+    const conf = getConfidenceText(top.probability);
+    predEl.textContent = `${emoji}  ${name}  —  ${conf}`;
+
+    // Briefly show result
+    await sleep(2000);
+    startLivePredictions();
+  }
+
+  stopLivePredictions();
+  showResults();
+}
+
+function showResults() {
+  showScreen('results-screen');
+  const grid = document.getElementById('results-grid');
+  grid.innerHTML = '';
+  feedback = new Array(NUM_PHOTOS).fill(0);
+  updateScore();
+
+  for (let p = 0; p < NUM_PHOTOS; p++) {
+    const top = predictions[p];
+    const emoji = getEmoji(top.className);
+    const name = cleanLabel(top.className);
+    const conf = getConfidenceText(top.probability);
+    const pct = Math.round(top.probability * 100);
+
+    const card = document.createElement('div');
+    card.className = 'result-card';
+    card.innerHTML = `
+      <img class="result-thumb" src="${photos[p]}" alt="Photo ${p+1}">
+      <div class="result-info">
+        <div><span class="result-emoji">${emoji}</span><span class="result-name">${name}</span></div>
+        <div class="result-conf">${conf} (${pct}%)</div>
+      </div>
+      <div class="result-feedback">
+        <button class="btn-thumb up" data-idx="${p}" data-val="1">👍</button>
+        <button class="btn-thumb down" data-idx="${p}" data-val="-1">👎</button>
+      </div>
+    `;
+    grid.appendChild(card);
+  }
+
+  // Feedback button handlers
+  grid.querySelectorAll('.btn-thumb').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.dataset.idx);
+      const val = parseInt(btn.dataset.val);
+      feedback[idx] = val;
+      // Update button states for this row
+      const card = btn.closest('.result-card');
+      card.querySelectorAll('.btn-thumb').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      updateScore();
+    });
+  });
+}
+
+function updateScore() {
+  const rated = feedback.filter(f => f !== 0).length;
+  const correct = feedback.filter(f => f === 1).length;
+  const el = document.getElementById('results-score');
+  if (rated === 0) {
+    el.textContent = 'Tap 👍 or 👎!';
+  } else {
+    el.textContent = `${correct} of ${rated} right!`;
+  }
+}
+
+function showFinalScore() {
+  const correct = feedback.filter(f => f === 1).length;
+  const total = feedback.filter(f => f !== 0).length;
+
+  showScreen('score-screen');
+
+  const emojiEl = document.getElementById('score-emoji');
+  const textEl = document.getElementById('score-text');
+  const detailEl = document.getElementById('score-detail');
+
+  if (total === 0) {
+    emojiEl.textContent = '🤖';
+    textEl.textContent = 'Thanks for playing!';
+    detailEl.textContent = '';
+  } else if (correct === total) {
+    emojiEl.textContent = '🎉';
+    textEl.textContent = 'PERFECT SCORE!';
+    detailEl.textContent = `The computer got ALL ${total} right!`;
+    spawnConfetti();
+  } else if (correct > total / 2) {
+    emojiEl.textContent = '🌟';
+    textEl.textContent = 'Nice!';
+    detailEl.textContent = `The computer got ${correct} out of ${total} right!`;
+  } else {
+    emojiEl.textContent = '🤔';
+    textEl.textContent = 'Tricky!';
+    detailEl.textContent = `The computer only got ${correct} out of ${total} right. Computers still have a lot to learn!`;
+  }
+
+  // Auto-restart after timeout
+  setTimeout(() => {
+    if (document.getElementById('score-screen').classList.contains('active')) {
+      showStartScreen();
+    }
+  }, SCORE_DISPLAY_SEC * 1000);
+}
+
+function spawnConfetti() {
+  const colors = ['#ff4da6','#ffd93d','#4de04d','#4dc9f6','#ff8c42','#b44dff'];
+  const screen = document.getElementById('score-screen');
+  for (let i = 0; i < 60; i++) {
+    const el = document.createElement('div');
+    el.className = 'confetti';
+    el.style.left = Math.random() * 100 + 'vw';
+    el.style.background = colors[Math.floor(Math.random() * colors.length)];
+    el.style.width = (6 + Math.random() * 8) + 'px';
+    el.style.height = (6 + Math.random() * 8) + 'px';
+    el.style.animationDuration = (2 + Math.random() * 3) + 's';
+    el.style.animationDelay = (Math.random() * 1.5) + 's';
+    el.style.borderRadius = Math.random() > 0.5 ? '50%' : '2px';
+    screen.appendChild(el);
+    setTimeout(() => el.remove(), 6000);
+  }
+}
+
+// ===== EVENT LISTENERS =====
+document.getElementById('btn-start').addEventListener('click', startCapture);
+document.getElementById('btn-play-again').addEventListener('click', showFinalScore);
+document.getElementById('btn-restart').addEventListener('click', showStartScreen);
+
+// ===== BOOT =====
+init();
+</script>
+
+</body>
+</html>
